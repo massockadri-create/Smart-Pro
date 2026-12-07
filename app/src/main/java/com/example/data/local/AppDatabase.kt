@@ -36,9 +36,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AlertNotificationEntity::class,
         BackupRecordEntity::class,
         InvoiceEntity::class,
-        DocumentFileEntity::class
+        DocumentFileEntity::class,
+        AttendanceEntity::class,
+        LeaveRequestEntity::class,
+        PayAdjustmentEntity::class,
+        PayslipEntity::class,
+        HrNoteEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -49,6 +54,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun cashDao(): CashDao
     abstract fun operationsDao(): OperationsDao
     abstract fun adminDao(): AdminDao
+    abstract fun hrDao(): HrDao
 
     companion object {
         @Volatile
@@ -81,6 +87,99 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `hr_attendance` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `userId` INTEGER NOT NULL,
+                        `userName` TEXT NOT NULL,
+                        `dayKey` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `checkInAt` INTEGER NOT NULL,
+                        `checkOutAt` INTEGER NOT NULL,
+                        `lateMinutes` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `recordedByName` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `hr_leaves` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `userId` INTEGER NOT NULL,
+                        `userName` TEXT NOT NULL,
+                        `leaveType` TEXT NOT NULL,
+                        `startDate` INTEGER NOT NULL,
+                        `endDate` INTEGER NOT NULL,
+                        `daysCount` INTEGER NOT NULL,
+                        `reason` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `decidedByName` TEXT NOT NULL,
+                        `decidedAt` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `hr_adjustments` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `userId` INTEGER NOT NULL,
+                        `userName` TEXT NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `amount` REAL NOT NULL,
+                        `reason` TEXT NOT NULL,
+                        `periodKey` TEXT NOT NULL,
+                        `settled` INTEGER NOT NULL,
+                        `createdByName` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `hr_payslips` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `payslipNumber` TEXT NOT NULL,
+                        `userId` INTEGER NOT NULL,
+                        `userName` TEXT NOT NULL,
+                        `positionTitle` TEXT NOT NULL,
+                        `periodKey` TEXT NOT NULL,
+                        `baseSalary` REAL NOT NULL,
+                        `bonuses` REAL NOT NULL,
+                        `advances` REAL NOT NULL,
+                        `deductions` REAL NOT NULL,
+                        `absentDays` INTEGER NOT NULL,
+                        `absenceDeduction` REAL NOT NULL,
+                        `netPay` REAL NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `paidByName` TEXT NOT NULL,
+                        `paymentMethod` TEXT NOT NULL,
+                        `paidAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `hr_notes` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `userId` INTEGER NOT NULL,
+                        `userName` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `rating` INTEGER NOT NULL,
+                        `authorName` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -88,7 +187,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "smart_store_pro.db"
                 )
-                    .addMigrations(MIGRATION_2_3)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
