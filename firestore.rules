@@ -93,6 +93,72 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    // ---- Licences SMART STORE ----
+    // Les codes valides ne sont connus que d'ici (SHA-256 de « SMART-<PLAN>-<XXXX> »), jamais de l'application.
+    function boutiqueCodes() {
+      return [
+        'dee032cbd909a64c611009c6d224fa14e7c892ad1be77fb3e355a11fdc9d2d35',
+        '49e9fc59d42d0c5b036f0ff95c7926e69f6a53d13251a187e0b8a86532d948dc',
+        '957f051292e0c424f163687e46e38fec30bb3347b0580c849fdb321f59ee0ed2',
+        '27de07416c1056565043e6df169d818c0406484bd17612a6fff680b35d33e1ed',
+        '019cdd2e5034d596ba8592122731f007ecea13c1e1694150ea572b933571589b',
+        '656e86ad9c20329eb7f5e871226c8f59f1ffc9716cfe307851ce3a7809c5a63b',
+        '56b5a12b9aca760682431f618e371c24c2008087ff22420ac63ecde7fa8f9335',
+        '865fe2e2101660eb3e403e6c94c07fd4ac7900984a2713d88aa44776f3c1804c',
+        'ac85dad922ddbfb5ee0c8f5aaeddc7a8507b7ca95047fd7b473f201c1c6bef6d',
+        'e99688a7941d1bad73e1c2bcc075e323bbfa7f9642e1b1e314386de708df50d3',
+        '0b2c3ee466c649100b9672e6e774f9d44097ebd335acb4408a08a80c1b699320',
+        '0236213f01447ae45ab7608b44451197f4b33d6729fbefd4fa04deb4475ff835',
+        '890d10c1f51984e3b241077c264a7931c1ea9243d65c50b4ad84c44ef5ac3267',
+        '46e76ccaf5516be484acb9374e3fb09287adb508bdf7c0034386c4add613ec89',
+        '5fe317c878f57a9de5be94e1ff4d3e504b678993b2c4e7ee06e67c8d7af8108a',
+        '96e084797b58a1c336980f56da2f4a5a9c878ba12733bc022c21c555e4f83da1',
+        'c0ba2ef5b1347442486b7f406b7f373714b0b3be4f94c78e41da02cfc632fb0f',
+        'efa914b8384773994277bf650d123d7a7900c056a011d7e26d4c50f3da092135',
+        'cd3dcd91b46dbc182283722cfc75ea23cd09912db1d36b88d421ce3f3bf4501d',
+        'f7f15f99e1ad4e0fd66c8f662bce17c1e8aba50d8edacd3c514924f6c4852cea'
+      ];
+    }
+
+    function entrepriseCodes() {
+      return [
+        '54c2d0c03413ed89cbe31a17f65c4279727a4c359f8b8df8cb55d0f5335ef606',
+        '2a0970487228a7bd11ae99bd2c2d6d3154a9ee8f24a488a43e9e143cc98ca166',
+        'ded534e8d0c6a53e898fd8b89efc203c90bc554554d668ade7385e342af321ab',
+        '4a0f91493e0d296fcfb6eed46a9ce87569cc3bf5c112e0074f2280063e799fc4',
+        'ef9df035b8c68f0b05884ca0cffd7a2126b52811e4d0c8e5f8967d7b58104b34',
+        '951b81eeee8cafd41dee100568a55da153a6afcf6c6e63341b81449073d53428',
+        'c45f526d9465d54776a0b3d480ff02a407e34c2c16297c62eb689c1602d8ab79',
+        '0506ff3fe91296d3cf10a915e5c37c53a3297a8bcc8c0f28bbb979a07e2cb443',
+        'ac9e00ed9ef68479f84d936a1993d0be14e67cf3b66f552cbc0e5a1da0b89b3b',
+        '3b7165d61a3278c1cc9e2fa621b360d86cd2cae3646fdd79e48b69c16cc4931a'
+      ];
+    }
+
+    // Un code = un seul compte, une seule fois (pas de modification ni de suppression côté client).
+    match /license_claims/{codeHash} {
+      allow get, list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn() &&
+                       (codeHash in boutiqueCodes() || codeHash in entrepriseCodes()) &&
+                       incoming().keys().hasOnly(['uid', 'plan', 'activatedAt']) &&
+                       incoming().keys().hasAll(['uid', 'plan', 'activatedAt']) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().activatedAt == request.time &&
+                       incoming().plan == (codeHash in boutiqueCodes() ? 'BOUTIQUE' : 'ENTREPRISE');
+      allow update, delete: if false;
+    }
+
+    // Début de l'essai gratuit, horodaté par le serveur, non modifiable.
+    match /license_trials/{trialUid} {
+      allow get: if isOwner(trialUid);
+      allow create: if isOwner(trialUid) &&
+                       incoming().keys().hasOnly(['uid', 'startedAt']) &&
+                       incoming().keys().hasAll(['uid', 'startedAt']) &&
+                       incoming().uid == trialUid &&
+                       incoming().startedAt == request.time;
+      allow update, delete: if false;
+    }
+
     match /users/{userId} {
       allow get, list, write: if false;
 
