@@ -125,8 +125,19 @@ object LicenseManager {
             Result.failure(IllegalStateException("Connexion trop lente. Réessaie avec une meilleure connexion."))
         } catch (e: CancellationException) {
             throw e
+        } catch (e: FirebaseFirestoreException) {
+            val msg = when (e.code) {
+                FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                    "Accès refusé par Firebase (règles Firestore non publiées sur la bonne base). [PERMISSION_DENIED]"
+                FirebaseFirestoreException.Code.NOT_FOUND ->
+                    "Base Firestore introuvable : vérifiez l'identifiant de la base dans l'application. [NOT_FOUND]"
+                FirebaseFirestoreException.Code.UNAVAILABLE, FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+                    "Connexion internet requise pour vérifier la licence. [${e.code}]"
+                else -> "Erreur Firebase : ${e.code}. ${e.message.orEmpty().take(120)}"
+            }
+            Result.failure(IllegalStateException(msg))
         } catch (e: Exception) {
-            Result.failure(IllegalStateException("Connexion internet requise pour vérifier la licence."))
+            Result.failure(IllegalStateException("Erreur de vérification : ${e.javaClass.simpleName}. ${e.message.orEmpty().take(120)}"))
         }
     }
 
