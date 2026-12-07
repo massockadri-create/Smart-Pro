@@ -97,15 +97,17 @@ fun SmartStoreRoot() {
                     }
                 }
             )
-            SmartStoreAuthenticatedContent(
-                viewModel = viewModel,
-                cloudEmail = cloudEmail,
-                onSignOutGoogle = {
-                    GoogleAuthHelper.signOut(credentialManager, scope) {
-                        firebaseUser = null
+            LicenseGate(uid = uid) {
+                SmartStoreAuthenticatedContent(
+                    viewModel = viewModel,
+                    cloudEmail = cloudEmail,
+                    onSignOutGoogle = {
+                        GoogleAuthHelper.signOut(credentialManager, scope) {
+                            firebaseUser = null
+                        }
                     }
-                }
-            )
+                )
+            }
         }
     }
 }
@@ -197,6 +199,11 @@ private fun SmartStoreMainShell(
     val cloudBackups by viewModel.cloudBackups.collectAsStateWithLifecycle()
     val onlinePayments by viewModel.onlinePayments.collectAsStateWithLifecycle()
     val onlinePaymentConfigs by viewModel.onlinePaymentConfigs.collectAsStateWithLifecycle()
+    val hrAttendance by viewModel.attendance.collectAsStateWithLifecycle()
+    val hrLeaves by viewModel.leaves.collectAsStateWithLifecycle()
+    val hrAdjustments by viewModel.payAdjustments.collectAsStateWithLifecycle()
+    val hrPayslips by viewModel.payslips.collectAsStateWithLifecycle()
+    val hrNotes by viewModel.hrNotes.collectAsStateWithLifecycle()
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage ?: return@LaunchedEffect
@@ -229,6 +236,7 @@ private fun SmartStoreMainShell(
             NavMeta(StoreRoute.CALCULATOR, Icons.Rounded.Calculate),
             NavMeta(StoreRoute.DESKTOP_SYNC, Icons.Rounded.Computer),
             NavMeta(StoreRoute.USERS, Icons.Rounded.ManageAccounts, AppPermission.MANAGE_USERS),
+            NavMeta(StoreRoute.STAFF_HR, Icons.Rounded.Badge, AppPermission.MANAGE_HR),
             NavMeta(StoreRoute.SETTINGS, Icons.Rounded.Settings, AppPermission.MANAGE_SETTINGS, AppPermission.RESET_DATA),
             NavMeta(StoreRoute.AUDIT, Icons.Rounded.NotificationsActive)
         )
@@ -319,6 +327,24 @@ private fun SmartStoreMainShell(
                                 isOnlineSync = !settings.offlineModeEnabled,
                                 showDate = true
                             )
+                            val lic = LocalLicense.current
+                            if (lic != null) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Licence ${lic.state.plan} · ${lic.state.daysLeft} j",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = ext.goldPremium
+                                    )
+                                    TextButton(onClick = {
+                                        scope.launch { drawerState.close() }
+                                        lic.openRenewal()
+                                    }) { Text("Renouveler", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -814,6 +840,9 @@ private fun SmartStoreMainShell(
                                 cashRegisters = cashRegisters,
                                 auditLogs = auditLogs,
                                 reportsHistory = reports,
+                                storeName = settings.storeName,
+                                issuedBy = uiState.currentUser?.fullName.orEmpty(),
+                                settings = settings,
                                 onRecordReport = viewModel::recordReport,
                                 onRegisterExportedDoc = { fn, mime, ext, cat, bytes, notes ->
                                     viewModel.registerExportedDoc(context, fn, mime, ext, cat, bytes, notes)
@@ -854,6 +883,28 @@ private fun SmartStoreMainShell(
                                 onChangeOwnPassword = viewModel::changeOwnPassword,
                                 onToggleActive = viewModel::toggleUserActive,
                                 onSetPermission = viewModel::setPermission
+                            )
+                            StoreRoute.STAFF_HR -> StaffHrScreen(
+                                users = users,
+                                attendance = hrAttendance,
+                                leaves = hrLeaves,
+                                adjustments = hrAdjustments,
+                                payslips = hrPayslips,
+                                notes = hrNotes,
+                                sales = sales,
+                                settings = settings,
+                                onClockIn = viewModel::clockIn,
+                                onClockOut = viewModel::clockOut,
+                                onRecordAttendance = viewModel::recordAttendance,
+                                onDeleteAttendance = viewModel::deleteAttendance,
+                                onAddLeave = viewModel::addLeave,
+                                onDecideLeave = viewModel::decideLeave,
+                                onDeleteLeave = viewModel::deleteLeave,
+                                onAddAdjustment = viewModel::addPayAdjustment,
+                                onDeleteAdjustment = viewModel::deleteAdjustment,
+                                onPaySalary = { u, per, method, cb -> viewModel.paySalary(u, per, method, cb) },
+                                onAddNote = viewModel::addHrNote,
+                                onDeleteNote = viewModel::deleteHrNote
                             )
                             StoreRoute.SETTINGS -> SettingsBackupsScreen(
                                 settings = settings,
