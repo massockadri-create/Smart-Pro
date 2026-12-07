@@ -24,7 +24,7 @@ import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-ap
 import{getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import{getFirestore,collection,onSnapshot,doc,setDoc,updateDoc,deleteDoc,writeBatch,serverTimestamp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 const app=initializeApp({apiKey:"AIzaSyDpPKy7GDvzzt81QLJbEdK0irv13RZKgFE",authDomain:"gen-lang-client-0682414334.firebaseapp.com",projectId:"gen-lang-client-0682414334"});
-const auth=getAuth(app),db=getFirestore(app,"ai-studio-android-smartsto-3fc22bcb-c797-4859-ae47-fe57bc1f9935");
+const auth=getAuth(app),db=getFirestore(app,"ai-studio-android-adrilser-39e2f73a-79c1-4052-b4b9-d8a6ca34d547");
 const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fc=n=>new Intl.NumberFormat("fr-FR",{maximumFractionDigits:0}).format(n||0)+" FCFA";
 const dt=ms=>ms?new Date(ms).toLocaleString("fr-FR"):"";
