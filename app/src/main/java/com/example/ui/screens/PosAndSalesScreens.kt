@@ -882,7 +882,27 @@ fun ReceiptAndInvoiceDialog(
                 }
                 HorizontalDivider()
                 Text("Client : ${invoice.customerName}", style = MaterialTheme.typography.bodySmall)
-                Text("Caissier : ${sale.userName}", style = MaterialTheme.typography.bodySmall)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = LocalSmartStoreColors.current.goldSoftBg,
+                    border = BorderStroke(1.dp, LocalSmartStoreColors.current.goldPremium)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Badge, contentDescription = null, tint = LocalSmartStoreColors.current.goldOnSoft, modifier = Modifier.size(20.dp))
+                        Column {
+                            Text("ÉMIS PAR", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold), color = LocalSmartStoreColors.current.goldOnSoft)
+                            Text(
+                                invoice.issuedByName.ifBlank { sale.userName },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = LocalSmartStoreColors.current.goldOnSoft
+                            )
+                        }
+                    }
+                }
                 Text("Paiement : ${sale.paymentMethod}", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 items.forEach { item ->

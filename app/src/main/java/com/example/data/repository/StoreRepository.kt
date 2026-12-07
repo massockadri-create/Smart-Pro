@@ -11,6 +11,7 @@ import com.example.security.PasswordHasher
 import com.example.security.RoleCode
 import com.example.util.DocumentExporter
 import com.example.util.Formatters
+import com.example.util.HrCalculator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -55,6 +56,7 @@ class StoreRepository(
     private val cashDao = db.cashDao()
     private val opsDao = db.operationsDao()
     private val adminDao = db.adminDao()
+    private val hrDao = db.hrDao()
     private val onlinePaymentDao = db.onlinePaymentDao()
 
     // Reactive streams
@@ -84,6 +86,11 @@ class StoreRepository(
     val notifications: Flow<List<AlertNotificationEntity>> = adminDao.observeNotifications()
     val backups: Flow<List<BackupRecordEntity>> = adminDao.observeBackups()
     val invoices: Flow<List<InvoiceEntity>> = adminDao.observeInvoices()
+    val attendance: Flow<List<AttendanceEntity>> = hrDao.observeAttendance()
+    val leaves: Flow<List<LeaveRequestEntity>> = hrDao.observeLeaves()
+    val payAdjustments: Flow<List<PayAdjustmentEntity>> = hrDao.observeAdjustments()
+    val payslips: Flow<List<PayslipEntity>> = hrDao.observePayslips()
+    val hrNotes: Flow<List<HrNoteEntity>> = hrDao.observeNotes()
     val documents: Flow<List<DocumentFileEntity>> = adminDao.observeDocuments()
     val onlinePayments: Flow<List<OnlinePaymentEntity>> = onlinePaymentDao.observeOnlinePayments()
     val onlinePaymentConfigs: Flow<List<OnlinePaymentConfigEntity>> = onlinePaymentDao.observeOnlinePaymentConfigs()
@@ -1690,6 +1697,273 @@ class StoreRepository(
             )
         }
         return Result.success(closed)
+    }
+
+    // --- Gestion du personnel (RH) ---
+    private suspend fun hrAudit(actor: UserEntity, action: String, oldValue: String, newValue: String) {
+        adminDao.insertAuditLog(
+            AuditLogEntity(
+                userId = actor.id,
+                userName = actor.fullName,
+                action = action,
+                module = "Personnel & RH",
+                oldValue = oldValue,
+                newValue = newValue,
+                deviceInfo = Formatters.deviceLabel(),
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun recordAttendance(
+        actor: UserEntity,
+        target: UserEntity,
+        dayKey: String,
+        status: String,
+        lateMinutes: Int,
+        note: String
+    ) {
+        val existing = hrDao.getAttendance(target.id, dayKey)
+        val row = (existing ?: AttendanceEntity(userId = target.id, userName = target.fullName, dayKey = dayKey)).copy(
+            userName = target.fullName,
+            status = status,
+            lateMinutes = if (status == "RETARD") lateMinutes.coerceAtLeast(0) else 0,
+            note = note.trim(),
+            recordedByName = actor.fullName
+        )
+        hrDao.upsertAttendance(row)
+        hrAudit(
+            actor,
+            "${actor.fullName} a pointé ${target.fullName} : ${HrCalculator.attendanceLabel(status)} le $dayKey.",
+            existing?.status ?: "—",
+            status
+        )
+    }
+
+    suspend fun clockIn(actor: UserEntity, target: UserEntity): Result<Unit> {
+        val now = System.currentTimeMillis()
+        val key = HrCalculator.dayKey(now)
+        val existing = hrDao.getAttendance(target.id, key)
+        if (existing != null && existing.checkInAt > 0L) {
+            return Result.failure(IllegalStateException("${target.fullName} a déjà pointé son arrivée aujourd'hui."))
+        }
+        val late = HrCalculator.lateMinutesFor(now)
+        val row = (existing ?: AttendanceEntity(userId = target.id, userName = target.fullName, dayKey = key)).copy(
+            userName = target.fullName,
+            status = if (late > 0) "RETARD" else "PRESENT",
+            checkInAt = now,
+            lateMinutes = late,
+            recordedByName = actor.fullName
+        )
+        hrDao.upsertAttendance(row)
+        hrAudit(actor, "${actor.fullName} a pointé l'arrivée de ${target.fullName} (${Formatters.time(now)}).", "—", row.status)
+        return Result.success(Unit)
+    }
+
+    suspend fun clockOut(actor: UserEntity, target: UserEntity): Result<Unit> {
+        val now = System.currentTimeMillis()
+        val key = HrCalculator.dayKey(now)
+        val existing = hrDao.getAttendance(target.id, key)
+            ?: return Result.failure(IllegalStateException("Aucune arrivée pointée aujourd'hui pour ${target.fullName}."))
+        if (existing.checkOutAt > 0L) {
+            return Result.failure(IllegalStateException("Le départ de ${target.fullName} est déjà pointé."))
+        }
+        hrDao.upsertAttendance(existing.copy(checkOutAt = now, recordedByName = actor.fullName))
+        hrAudit(actor, "${actor.fullName} a pointé le départ de ${target.fullName} (${Formatters.time(now)}).", "—", "Départ")
+        return Result.success(Unit)
+    }
+
+    suspend fun deleteAttendance(actor: UserEntity, row: AttendanceEntity) {
+        hrDao.deleteAttendance(row.id)
+        hrAudit(actor, "${actor.fullName} a supprimé le pointage de ${row.userName} du ${row.dayKey}.", row.status, "Supprimé")
+    }
+
+    suspend fun addLeave(
+        actor: UserEntity,
+        target: UserEntity,
+        leaveType: String,
+        startDate: Long,
+        endDate: Long,
+        reason: String,
+        approveNow: Boolean
+    ): Result<Unit> {
+        if (endDate < startDate) return Result.failure(IllegalArgumentException("La date de fin précède la date de début."))
+        val days = HrCalculator.workingDayKeys(startDate, endDate).size.coerceAtLeast(1)
+        val now = System.currentTimeMillis()
+        val leave = LeaveRequestEntity(
+            userId = target.id,
+            userName = target.fullName,
+            leaveType = leaveType,
+            startDate = startDate,
+            endDate = endDate,
+            daysCount = days,
+            reason = reason.trim(),
+            status = if (approveNow) "APPROUVE" else "EN_ATTENTE",
+            decidedByName = if (approveNow) actor.fullName else "",
+            decidedAt = if (approveNow) now else 0L,
+            createdAt = now
+        )
+        hrDao.upsertLeave(leave)
+        if (approveNow) markLeaveDays(actor, leave)
+        hrAudit(
+            actor,
+            "${actor.fullName} a enregistré un ${HrCalculator.leaveLabel(leaveType)} de $days jour(s) pour ${target.fullName}.",
+            "—",
+            if (approveNow) "APPROUVE" else "EN_ATTENTE"
+        )
+        return Result.success(Unit)
+    }
+
+    private suspend fun markLeaveDays(actor: UserEntity, leave: LeaveRequestEntity) {
+        val status = if (leave.leaveType == "PERMISSION") "ABSENT_JUSTIFIE" else "CONGE"
+        HrCalculator.workingDayKeys(leave.startDate, leave.endDate).forEach { key ->
+            val existing = hrDao.getAttendance(leave.userId, key)
+            if (existing == null || existing.status == "ABSENT") {
+                hrDao.upsertAttendance(
+                    (existing ?: AttendanceEntity(userId = leave.userId, userName = leave.userName, dayKey = key)).copy(
+                        status = status,
+                        note = HrCalculator.leaveLabel(leave.leaveType),
+                        recordedByName = actor.fullName
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun decideLeave(actor: UserEntity, leave: LeaveRequestEntity, approve: Boolean) {
+        val updated = leave.copy(
+            status = if (approve) "APPROUVE" else "REFUSE",
+            decidedByName = actor.fullName,
+            decidedAt = System.currentTimeMillis()
+        )
+        hrDao.updateLeave(updated)
+        if (approve) markLeaveDays(actor, updated)
+        hrAudit(
+            actor,
+            "${actor.fullName} a ${if (approve) "approuvé" else "refusé"} le congé de ${leave.userName} (${Formatters.date(leave.startDate)} → ${Formatters.date(leave.endDate)}).",
+            leave.status,
+            updated.status
+        )
+    }
+
+    suspend fun deleteLeave(actor: UserEntity, leave: LeaveRequestEntity) {
+        hrDao.deleteLeave(leave.id)
+        hrAudit(actor, "${actor.fullName} a supprimé la demande de congé de ${leave.userName}.", leave.status, "Supprimé")
+    }
+
+    suspend fun addPayAdjustment(
+        actor: UserEntity,
+        target: UserEntity,
+        type: String,
+        amount: Double,
+        reason: String,
+        periodKey: String
+    ): Result<Unit> {
+        if (amount <= 0.0) return Result.failure(IllegalArgumentException("Le montant doit être supérieur à zéro."))
+        if (hrDao.getPayslip(target.id, periodKey) != null) {
+            return Result.failure(IllegalStateException("La paie de ${HrCalculator.periodLabel(periodKey)} est déjà clôturée pour ${target.fullName}."))
+        }
+        hrDao.upsertAdjustment(
+            PayAdjustmentEntity(
+                userId = target.id,
+                userName = target.fullName,
+                type = type,
+                amount = amount,
+                reason = reason.trim(),
+                periodKey = periodKey,
+                createdByName = actor.fullName
+            )
+        )
+        hrAudit(
+            actor,
+            "${actor.fullName} a enregistré : ${HrCalculator.adjustmentLabel(type)} de ${Formatters.fcfa(amount)} pour ${target.fullName} (${HrCalculator.periodLabel(periodKey)}).",
+            "—",
+            Formatters.fcfa(amount)
+        )
+        return Result.success(Unit)
+    }
+
+    suspend fun deleteAdjustment(actor: UserEntity, row: PayAdjustmentEntity) {
+        if (row.settled) return
+        hrDao.deleteAdjustment(row.id)
+        hrAudit(actor, "${actor.fullName} a annulé ${HrCalculator.adjustmentLabel(row.type)} de ${Formatters.fcfa(row.amount)} pour ${row.userName}.", Formatters.fcfa(row.amount), "Supprimé")
+    }
+
+    /** Clôture la paie du mois : fiche de paie + dépense « Salaires » + avances/primes marquées réglées. */
+    suspend fun paySalary(
+        actor: UserEntity,
+        target: UserEntity,
+        periodKey: String,
+        paymentMethod: String
+    ): Result<PayslipEntity> {
+        if (hrDao.getPayslip(target.id, periodKey) != null) {
+            return Result.failure(IllegalStateException("${target.fullName} est déjà payé(e) pour ${HrCalculator.periodLabel(periodKey)}."))
+        }
+        val monthAttendance = hrDao.getAttendanceForMonth(target.id, "$periodKey%")
+        val monthAdjustments = hrDao.getAdjustmentsFor(target.id, periodKey)
+        val b = HrCalculator.compute(target, periodKey, monthAttendance, monthAdjustments)
+        val now = System.currentTimeMillis()
+        val seq = hrDao.countPayslips() + 1
+        val number = "PAIE-${periodKey.replace("-", "")}-${seq.toString().padStart(3, '0')}"
+        val slip = PayslipEntity(
+            payslipNumber = number,
+            userId = target.id,
+            userName = target.fullName,
+            positionTitle = target.positionTitle,
+            periodKey = periodKey,
+            baseSalary = b.baseSalary,
+            bonuses = b.bonuses,
+            advances = b.advances,
+            deductions = b.deductions,
+            absentDays = b.absentDays,
+            absenceDeduction = b.absenceDeduction,
+            netPay = b.netPay,
+            paidByName = actor.fullName,
+            paymentMethod = paymentMethod,
+            paidAt = now
+        )
+        val id = db.withTransaction {
+            val savedId = hrDao.insertPayslip(slip)
+            hrDao.settleAdjustments(target.id, periodKey)
+            adminDao.insertExpense(
+                ExpenseEntity(
+                    category = "Salaires",
+                    amount = b.netPay,
+                    description = "Salaire ${HrCalculator.periodLabel(periodKey)} · ${target.fullName}",
+                    receiptRef = number,
+                    userId = actor.id,
+                    userName = actor.fullName,
+                    expenseDate = now
+                )
+            )
+            savedId
+        }
+        hrAudit(
+            actor,
+            "${actor.fullName} a payé le salaire de ${target.fullName} pour ${HrCalculator.periodLabel(periodKey)} : ${Formatters.fcfa(b.netPay)} ($number).",
+            Formatters.fcfa(b.baseSalary),
+            Formatters.fcfa(b.netPay)
+        )
+        return Result.success(slip.copy(id = id))
+    }
+
+    suspend fun addHrNote(actor: UserEntity, target: UserEntity, category: String, content: String, rating: Int) {
+        hrDao.insertNote(
+            HrNoteEntity(
+                userId = target.id,
+                userName = target.fullName,
+                category = category,
+                content = content.trim(),
+                rating = rating.coerceIn(0, 5),
+                authorName = actor.fullName
+            )
+        )
+        hrAudit(actor, "${actor.fullName} a ajouté une note RH ($category) sur ${target.fullName}.", "—", content.trim().take(80))
+    }
+
+    suspend fun deleteHrNote(actor: UserEntity, note: HrNoteEntity) {
+        hrDao.deleteNote(note.id)
+        hrAudit(actor, "${actor.fullName} a supprimé une note RH sur ${note.userName}.", note.category, "Supprimé")
     }
 
     // --- Expenses & Reports ---

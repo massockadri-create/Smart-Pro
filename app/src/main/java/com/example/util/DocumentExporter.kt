@@ -58,6 +58,60 @@ object DocumentExporter {
         webView.loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
     }
     
+    /** Palette officielle des documents (alignée sur le thème de l'application). */
+    private const val C_PRIMARY = "#5B3FD3"
+    private const val C_PRIMARY_DARK = "#331D94"
+    private const val C_NAVY = "#172554"
+    private const val C_GOLD = "#F5C542"
+    private const val C_SOFT = "#F5F3FF"
+    private const val C_RULE = "#DDD6FE"
+
+    private fun docStyles(): String = """
+          * { box-sizing: border-box; }
+          body { font-family: sans-serif; color: $C_NAVY; margin: 0; padding: 0; background: #ffffff; }
+          .page { max-width: 780px; margin: auto; padding: 0 0 20px 0; }
+          .banner { background: linear-gradient(135deg, $C_NAVY, $C_PRIMARY); color: #ffffff; padding: 22px 26px; display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 5px solid $C_GOLD; }
+          .brand-wrap { display: flex; gap: 12px; align-items: center; }
+          .brand { font-size: 21px; font-weight: 800; letter-spacing: .5px; }
+          .brand-sub { font-size: 12px; color: #E0E7FF; }
+          .doc-title { text-align: right; }
+          .doc-title .t { font-size: 24px; font-weight: 800; letter-spacing: 1px; }
+          .doc-title .n { font-size: 14px; font-weight: 700; color: $C_GOLD; }
+          .doc-title .d { font-size: 12px; color: #E0E7FF; }
+          .content { padding: 20px 26px 0 26px; }
+          .cards { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+          .card { flex: 1; min-width: 220px; background: $C_SOFT; border: 1px solid $C_RULE; border-radius: 12px; padding: 12px 14px; font-size: 13px; }
+          .card .lbl { font-size: 10.5px; font-weight: 800; letter-spacing: 1px; color: $C_PRIMARY; margin-bottom: 6px; }
+          .card .big { font-size: 15px; font-weight: 800; color: $C_NAVY; }
+          .issuer { background: #FFFBEB; border: 1px solid $C_GOLD; border-left: 6px solid $C_GOLD; }
+          .issuer .lbl { color: #92400E; }
+          .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; color: #fff; }
+          table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
+          th { background: $C_NAVY; color: #ffffff; padding: 9px 8px; text-align: left; font-size: 11px; letter-spacing: .5px; }
+          td { padding: 8px; border-bottom: 1px solid #E5E7EB; vertical-align: middle; }
+          tbody tr:nth-child(even) td { background: $C_SOFT; }
+          .totals { margin-top: 14px; width: 330px; margin-left: auto; font-size: 13px; }
+          .totals td { border: none; padding: 5px 8px; background: transparent !important; }
+          .grand td { font-size: 16px; font-weight: 800; color: #ffffff; background: $C_PRIMARY !important; }
+          .grand td:first-child { border-radius: 8px 0 0 8px; }
+          .grand td:last-child { border-radius: 0 8px 8px 0; }
+          .inv-barcode { padding: 10px; border: 1px dashed $C_RULE; border-radius: 10px; display: inline-block; background: #fff; text-align: center; }
+          .sign { display: flex; gap: 16px; margin-top: 22px; }
+          .sign .box { flex: 1; border: 1px solid $C_RULE; border-radius: 12px; padding: 10px 14px; height: 96px; font-size: 12px; position: relative; }
+          .sign .box .who { font-weight: 800; color: $C_NAVY; font-size: 13px; }
+          .sign .box .line { position: absolute; left: 14px; right: 14px; bottom: 26px; border-top: 1px solid #94A3B8; }
+          .sign .box .cap { position: absolute; left: 14px; bottom: 8px; color: #64748B; font-size: 11px; }
+          .footer { margin: 22px 26px 0 26px; text-align: center; font-size: 12px; color: #64748B; border-top: 3px solid $C_GOLD; padding-top: 10px; }
+    """.trimIndent()
+
+    private fun statusColorHex(status: String): String = when (status) {
+        "PAYEE", "VALIDEE" -> "#059669"
+        "PARTIELLE" -> "#D97706"
+        "IMPAYEE", "ANNULEE" -> "#DC2626"
+        "PROFORMA" -> "#2563EB"
+        else -> "#475569"
+    }
+
     fun buildInvoiceHtml(
         settings: StoreSettingsEntity,
         invoice: InvoiceEntity,
@@ -69,6 +123,7 @@ object DocumentExporter {
             .filter { it.isNotBlank() }
             .joinToString(" · ")
         val storeTitle = settings.storeName.ifBlank { "SMART STORE PRO" }
+        val issuer = invoice.issuedByName.ifBlank { "—" }
 
         val rows = if (items.isNotEmpty()) {
             items.joinToString("") { item ->
@@ -81,13 +136,13 @@ object DocumentExporter {
                 <tr>
                   <td>
                     <strong>${escapeHtml(item.productName)}</strong><br/>
-                    <small style="color:#059669;font-family:monospace;">Code ligne : ${escapeHtml(itemCode)}</small>
+                    <small style="color:$C_PRIMARY;font-family:monospace;">Code ligne : ${escapeHtml(itemCode)}</small>
                     ${if (item.categoryName.isNotBlank()) " · <small style=\"color:#475569;\">${escapeHtml(item.categoryName)}</small>" else ""}
                   </td>
                   <td>
-                    <div style="background:#ffffff;padding:4px;border:1px solid #e2e8f0;border-radius:6px;display:inline-block;">
+                    <div style="background:#ffffff;padding:4px;border:1px solid $C_RULE;border-radius:6px;display:inline-block;">
                       $barcodeSvg
-                      <div style="font-family:monospace;font-size:10px;text-align:center;color:#0f172a;margin-top:2px;">${escapeHtml(barcodeValue)}</div>
+                      <div style="font-family:monospace;font-size:10px;text-align:center;color:$C_NAVY;margin-top:2px;">${escapeHtml(barcodeValue)}</div>
                     </div>
                   </td>
                   <td style="text-align:center;">${item.quantity}</td>
@@ -101,11 +156,11 @@ object DocumentExporter {
             val barcodeSvg = BarcodeSvgHelper.buildCode128Svg(fallbackCode, 32)
             """
             <tr>
-              <td>Prestation / Facturation directe<br/><small style="color:#059669;font-family:monospace;">Code ligne : ${escapeHtml(fallbackCode)}</small></td>
+              <td>Prestation / Facturation directe<br/><small style="color:$C_PRIMARY;font-family:monospace;">Code ligne : ${escapeHtml(fallbackCode)}</small></td>
               <td>
-                <div style="background:#ffffff;padding:4px;border:1px solid #e2e8f0;border-radius:6px;display:inline-block;">
+                <div style="background:#ffffff;padding:4px;border:1px solid $C_RULE;border-radius:6px;display:inline-block;">
                   $barcodeSvg
-                  <div style="font-family:monospace;font-size:10px;text-align:center;color:#0f172a;margin-top:2px;">${escapeHtml(fallbackCode)}</div>
+                  <div style="font-family:monospace;font-size:10px;text-align:center;color:$C_NAVY;margin-top:2px;">${escapeHtml(fallbackCode)}</div>
                 </div>
               </td>
               <td style="text-align:center;">1</td>
@@ -120,46 +175,41 @@ object DocumentExporter {
         <html lang="fr">
         <head>
         <meta charset="utf-8"/>
-        <style>
-          body { font-family: sans-serif; color: #0f172a; padding: 24px; max-width: 780px; margin: auto; }
-          .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #059669; padding-bottom: 14px; margin-bottom: 18px; gap: 16px; }
-          .brand-wrap { display: flex; gap: 12px; align-items: center; }
-          .brand { font-size: 20px; font-weight: 800; color: #059669; }
-          .meta { text-align: right; font-size: 12px; color: #334155; }
-          .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 16px; font-size: 13px; }
-          table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12.5px; }
-          th { background: #0f172a; color: #ffffff; padding: 8px; text-align: left; }
-          td { padding: 8px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
-          .totals { margin-top: 18px; width: 320px; margin-left: auto; font-size: 13px; }
-          .totals td { border: none; padding: 4px 8px; }
-          .grand { font-size: 16px; font-weight: 800; color: #059669; border-top: 2px solid #0f172a; }
-          .inv-barcode { margin-top: 16px; padding: 10px; border: 1px dashed #cbd5e1; border-radius: 8px; display: inline-block; background: #fff; text-align: center; }
-          .footer { margin-top: 24px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 12px; }
-        </style>
+        <style>${docStyles()}</style>
         </head>
         <body>
-          <div class="header">
+         <div class="page">
+          <div class="banner">
             <div class="brand-wrap">
-              <div>$logoSvg</div>
+              <div style="background:#fff;border-radius:12px;padding:4px;">$logoSvg</div>
               <div>
                 <div class="brand">${escapeHtml(storeTitle)}</div>
-                ${if (locationLine.isNotBlank()) "<div style=\"font-size:12.5px;font-weight:600;color:#0f172a;\">${escapeHtml(locationLine)}</div>" else ""}
-                ${if (settings.address.isNotBlank()) "<div style=\"font-size:12px;color:#475569;\">${escapeHtml(settings.address)}</div>" else ""}
-                <div style="font-size:12px;color:#475569;">${listOf(settings.phone, settings.email).filter { it.isNotBlank() }.joinToString(" · ") { escapeHtml(it) }}</div>
+                ${if (locationLine.isNotBlank()) "<div class=\"brand-sub\" style=\"font-weight:700;\">${escapeHtml(locationLine)}</div>" else ""}
+                ${if (settings.address.isNotBlank()) "<div class=\"brand-sub\">${escapeHtml(settings.address)}</div>" else ""}
+                <div class="brand-sub">${listOf(settings.phone, settings.email).filter { it.isNotBlank() }.joinToString(" · ") { escapeHtml(it) }}</div>
               </div>
             </div>
-            <div class="meta">
-              <div style="font-size:16px;font-weight:700;color:#0f172a;">${escapeHtml(invoice.invoiceType)} N° ${escapeHtml(invoice.invoiceNumber)}</div>
-              <div>Date : ${Formatters.dateTimeWithSeconds(invoice.createdAt)}</div>
-              <div>Statut : <strong>${escapeHtml(invoice.status)}</strong></div>
-              <div>Émetteur : ${escapeHtml(invoice.issuedByName)}</div>
+            <div class="doc-title">
+              <div class="t">${escapeHtml(invoice.invoiceType.uppercase())}</div>
+              <div class="n">N° ${escapeHtml(invoice.invoiceNumber)}</div>
+              <div class="d">${Formatters.dateTimeWithSeconds(invoice.createdAt)}</div>
             </div>
           </div>
-          <div class="box">
-            <strong>Client :</strong> ${escapeHtml(invoice.customerName)}<br/>
-            ${if (invoice.customerPhone.isNotBlank()) "Tél : ${escapeHtml(invoice.customerPhone)}<br/>" else ""}
-            ${if (invoice.customerAddress.isNotBlank()) "Adresse : ${escapeHtml(invoice.customerAddress)}<br/>" else ""}
-            <strong>Mode de paiement :</strong> ${escapeHtml(invoice.paymentMethod)}
+          <div class="content">
+          <div class="cards">
+            <div class="card">
+              <div class="lbl">FACTURÉ À</div>
+              <div class="big">${escapeHtml(invoice.customerName)}</div>
+              ${if (invoice.customerPhone.isNotBlank()) "Tél : ${escapeHtml(invoice.customerPhone)}<br/>" else ""}
+              ${if (invoice.customerAddress.isNotBlank()) "Adresse : ${escapeHtml(invoice.customerAddress)}<br/>" else ""}
+              Paiement : <strong>${escapeHtml(invoice.paymentMethod)}</strong>
+            </div>
+            <div class="card issuer">
+              <div class="lbl">ÉMIS PAR</div>
+              <div class="big">${escapeHtml(issuer)}</div>
+              Le ${Formatters.dateTime(invoice.createdAt)}<br/>
+              Statut : <span class="badge" style="background:${statusColorHex(invoice.status)};">${escapeHtml(invoice.status)}</span>
+            </div>
           </div>
           <table>
             <thead>
@@ -173,7 +223,7 @@ object DocumentExporter {
             </thead>
             <tbody>$rows</tbody>
           </table>
-          <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:16px;margin-top:10px;">
             <div class="inv-barcode">
               $invoiceBarcodeSvg
               <div style="font-family:monospace;font-size:11px;margin-top:4px;font-weight:bold;">${escapeHtml(invoice.invoiceNumber)}</div>
@@ -182,17 +232,49 @@ object DocumentExporter {
               <tr><td>Sous-total HT :</td><td style="text-align:right;">${Formatters.fcfa(invoice.subtotalHt)}</td></tr>
               <tr><td>Remise :</td><td style="text-align:right;">- ${Formatters.fcfa(invoice.discountAmount)}</td></tr>
               <tr><td>TVA (${Formatters.percent(invoice.taxRate)}) :</td><td style="text-align:right;">${Formatters.fcfa(invoice.taxAmount)}</td></tr>
-              <tr class="grand"><td>Total TTC :</td><td style="text-align:right;">${Formatters.fcfa(invoice.totalTtc)}</td></tr>
+              <tr class="grand"><td>Total TTC</td><td style="text-align:right;">${Formatters.fcfa(invoice.totalTtc)}</td></tr>
               <tr><td>Montant payé :</td><td style="text-align:right;">${Formatters.fcfa(invoice.amountPaid)}</td></tr>
-              <tr><td>Reste à payer :</td><td style="text-align:right;">${Formatters.fcfa(invoice.balanceDue)}</td></tr>
+              <tr><td style="color:#DC2626;font-weight:700;">Reste à payer :</td><td style="text-align:right;color:#DC2626;font-weight:700;">${Formatters.fcfa(invoice.balanceDue)}</td></tr>
             </table>
           </div>
-          <div class="footer">
-            ${escapeHtml(settings.receiptFooter)}<br/>
-            Document généré automatiquement · ${escapeHtml(storeTitle)}${if (locationLine.isNotBlank()) " (${escapeHtml(locationLine)})" else ""} · ${escapeHtml(settings.currency)}
+          <div class="sign">
+            <div class="box"><div class="who">Émetteur : ${escapeHtml(issuer)}</div><div class="line"></div><div class="cap">Cachet &amp; signature</div></div>
+            <div class="box"><div class="who">Client : ${escapeHtml(invoice.customerName)}</div><div class="line"></div><div class="cap">Bon pour accord · signature</div></div>
           </div>
+          </div>
+          <div class="footer">
+            ${escapeHtml(settings.receiptFooter.ifBlank { "Merci pour votre confiance !" })}<br/>
+            Document émis par ${escapeHtml(issuer)} · ${escapeHtml(storeTitle)}${if (locationLine.isNotBlank()) " (${escapeHtml(locationLine)})" else ""} · ${escapeHtml(settings.currency)}
+          </div>
+         </div>
         </body>
         </html>
+        """.trimIndent()
+    }
+
+    /** Page HTML imprimable pour les rapports, avec l'identité du magasin et le nom de la personne qui l'a généré. */
+    fun buildReportHtml(
+        settings: StoreSettingsEntity,
+        title: String,
+        issuedBy: String,
+        lines: List<String>
+    ): String {
+        val storeTitle = settings.storeName.ifBlank { "SMART STORE PRO" }
+        val rows = lines.mapIndexed { i, l -> "<tr><td style=\"width:36px;color:#64748B;\">${i + 1}</td><td>${escapeHtml(l)}</td></tr>" }.joinToString("")
+        return """
+        <!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"/><style>${docStyles()}</style></head>
+        <body><div class="page">
+          <div class="banner">
+            <div><div class="brand">${escapeHtml(storeTitle)}</div><div class="brand-sub">${escapeHtml(listOf(settings.city, settings.phone).filter { it.isNotBlank() }.joinToString(" · "))}</div></div>
+            <div class="doc-title"><div class="t" style="font-size:18px;">${escapeHtml(title.uppercase())}</div><div class="d">${Formatters.dateTimeWithSeconds(System.currentTimeMillis())}</div></div>
+          </div>
+          <div class="content">
+            <div class="cards"><div class="card issuer"><div class="lbl">GÉNÉRÉ PAR</div><div class="big">${escapeHtml(issuedBy.ifBlank { "—" })}</div>${lines.size} ligne(s)</div></div>
+            <table><thead><tr><th>#</th><th>Détail</th></tr></thead><tbody>$rows</tbody></table>
+            <div class="sign"><div class="box"><div class="who">Établi par : ${escapeHtml(issuedBy.ifBlank { "—" })}</div><div class="line"></div><div class="cap">Signature</div></div><div class="box"><div class="who">Visa de la direction</div><div class="line"></div><div class="cap">Cachet &amp; signature</div></div></div>
+          </div>
+          <div class="footer">Document généré par ${escapeHtml(issuedBy.ifBlank { "—" })} · ${escapeHtml(storeTitle)}</div>
+        </div></body></html>
         """.trimIndent()
     }
 
@@ -213,12 +295,12 @@ object DocumentExporter {
         val pw = 595f
         val ph = 842f
         val m = 36f
-        val primary = Color.parseColor("#065F46")
-        val accent = Color.parseColor("#F59E0B")
-        val navy = Color.parseColor("#0F172A")
+        val primary = Color.parseColor(C_PRIMARY)
+        val accent = Color.parseColor(C_GOLD)
+        val navy = Color.parseColor(C_NAVY)
         val gray = Color.parseColor("#64748B")
-        val soft = Color.parseColor("#F1F5F9")
-        val rule = Color.parseColor("#CBD5E1")
+        val soft = Color.parseColor(C_SOFT)
+        val rule = Color.parseColor(C_RULE)
         val danger = Color.parseColor("#DC2626")
         fun tp(color: Int, size: Float, bold: Boolean = false, align: Paint.Align = Paint.Align.LEFT) =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -266,7 +348,7 @@ object DocumentExporter {
             if (full) {
                 val white = tp(Color.WHITE, 22f, true)
                 c.drawText(fitText(storeName.uppercase(), white, 320f), m, 44f, white)
-                val sub = tp(Color.parseColor("#D1FAE5"), 9.5f)
+                val sub = tp(Color.parseColor("#E0E7FF"), 9.5f)
                 val info = listOf(
                     "${settings.city}${if (settings.location.isNotBlank()) " · ${settings.location}" else ""}",
                     settings.address,
@@ -275,7 +357,8 @@ object DocumentExporter {
                 info.take(3).forEachIndexed { i, t -> c.drawText(fitText(t, sub, 320f), m, 66f + i * 15f, sub) }
                 c.drawText(invoice.invoiceType.uppercase(), pw - m, 46f, tp(Color.WHITE, 26f, true, Paint.Align.RIGHT))
                 c.drawText("N° ${invoice.invoiceNumber}", pw - m, 70f, tp(Color.WHITE, 13f, true, Paint.Align.RIGHT))
-                c.drawText(Formatters.dateTime(invoice.createdAt), pw - m, 88f, tp(Color.parseColor("#D1FAE5"), 10f, false, Paint.Align.RIGHT))
+                c.drawText(Formatters.dateTime(invoice.createdAt), pw - m, 88f, tp(Color.parseColor("#E0E7FF"), 10f, false, Paint.Align.RIGHT))
+                c.drawText(fitText("Émis par : $issuer", tp(accent, 10.5f, true, Paint.Align.RIGHT), 230f), pw - m, 106f, tp(accent, 10.5f, true, Paint.Align.RIGHT))
             } else {
                 val w14 = tp(Color.WHITE, 14f, true)
                 c.drawText(fitText(storeName.uppercase(), w14, 300f), m, 34f, w14)
@@ -305,6 +388,8 @@ object DocumentExporter {
             c.drawRoundRect(RectF(x, y, x + cw, y + 84f), 10f, 10f, fill)
             c.drawRoundRect(RectF(x, y, x + cw, y + 84f), 10f, 10f, border)
         }
+        fill.color = accent
+        c.drawRoundRect(RectF(x2, y + 10f, x2 + 4f, y + 74f), 2f, 2f, fill)
         c.drawText("FACTURÉ À", m + 12f, y + 18f, tp(primary, 8.5f, true))
         val nameP = tp(navy, 12f, true)
         c.drawText(fitText(invoice.customerName.ifBlank { "Client Comptant" }, nameP, cw - 24f), m + 12f, y + 38f, nameP)
@@ -406,9 +491,144 @@ object DocumentExporter {
         }
         c.drawText(invoice.invoiceNumber, m + 125f, by + 74f, tp(navy, 10f, true, Paint.Align.CENTER))
         c.drawRoundRect(RectF(tx, by, pw - m, by + 84f), 10f, 10f, border)
-        c.drawText("Cachet & signature", tx + 12f, by + 14f, tp(gray, 8.5f, true))
+        c.drawText("ÉMIS PAR", tx + 12f, by + 14f, tp(primary, 8f, true))
+        val signName = tp(navy, 11f, true)
+        c.drawText(fitText(issuer, signName, pw - m - tx - 24f), tx + 12f, by + 30f, signName)
+        fill.color = rule
+        c.drawRect(tx + 12f, by + 62f, pw - m - 12f, by + 63f, fill)
+        c.drawText("Cachet & signature", tx + 12f, by + 76f, tp(gray, 8f))
 
         drawFooter()
+        doc.finishPage(page)
+        doc.writeTo(outputStream)
+        doc.close()
+    }
+
+    /** Fiche de paie PDF : identité employeur / employé, détail des gains et retenues, net à payer, signatures. */
+    fun writePayslipPdf(
+        outputStream: OutputStream,
+        settings: StoreSettingsEntity,
+        slip: PayslipEntity,
+        employee: UserEntity?
+    ) {
+        val pw = 595f
+        val ph = 842f
+        val m = 36f
+        val primary = Color.parseColor(C_PRIMARY)
+        val gold = Color.parseColor(C_GOLD)
+        val navy = Color.parseColor(C_NAVY)
+        val gray = Color.parseColor("#64748B")
+        val soft = Color.parseColor(C_SOFT)
+        val rule = Color.parseColor(C_RULE)
+        val green = Color.parseColor("#059669")
+        val red = Color.parseColor("#DC2626")
+        fun tp(color: Int, size: Float, bold: Boolean = false, align: Paint.Align = Paint.Align.LEFT) =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                textSize = size
+                textAlign = align
+                typeface = Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
+            }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = rule }
+        val storeName = settings.storeName.ifBlank { "Ma boutique" }
+        val doc = PdfDocument()
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(pw.toInt(), ph.toInt(), 1).create())
+        val c = page.canvas
+
+        fill.color = navy
+        c.drawRect(0f, 0f, pw, 118f, fill)
+        fill.color = gold
+        c.drawRect(0f, 118f, pw, 123f, fill)
+        val white = tp(Color.WHITE, 22f, true)
+        c.drawText(fitText(storeName.uppercase(), white, 300f), m, 44f, white)
+        val sub = tp(Color.parseColor("#E0E7FF"), 9.5f)
+        listOf(
+            listOf(settings.city, settings.location).filter { it.isNotBlank() }.joinToString(" · "),
+            settings.address,
+            listOf(settings.phone, settings.email).filter { it.isNotBlank() }.joinToString(" · ")
+        ).filter { it.isNotBlank() }.take(3).forEachIndexed { i, t -> c.drawText(fitText(t, sub, 300f), m, 66f + i * 15f, sub) }
+        c.drawText("FICHE DE PAIE", pw - m, 46f, tp(Color.WHITE, 24f, true, Paint.Align.RIGHT))
+        c.drawText("N° ${slip.payslipNumber}", pw - m, 70f, tp(gold, 13f, true, Paint.Align.RIGHT))
+        c.drawText(HrCalculator.periodLabel(slip.periodKey), pw - m, 90f, tp(Color.parseColor("#E0E7FF"), 11f, true, Paint.Align.RIGHT))
+        c.drawText("Payé par : ${slip.paidByName}", pw - m, 108f, tp(gold, 10.5f, true, Paint.Align.RIGHT))
+
+        var y = 148f
+        val cw = (pw - 2 * m - 12f) / 2f
+        val x2 = m + cw + 12f
+        for (x in listOf(m, x2)) {
+            fill.color = soft
+            c.drawRoundRect(RectF(x, y, x + cw, y + 92f), 10f, 10f, fill)
+            c.drawRoundRect(RectF(x, y, x + cw, y + 92f), 10f, 10f, border)
+        }
+        c.drawText("EMPLOYÉ(E)", m + 12f, y + 18f, tp(primary, 8.5f, true))
+        val nameP = tp(navy, 13f, true)
+        c.drawText(fitText(slip.userName, nameP, cw - 24f), m + 12f, y + 38f, nameP)
+        val grayP = tp(gray, 9.5f)
+        listOfNotNull(
+            slip.positionTitle.ifBlank { null },
+            employee?.phone?.ifBlank { null },
+            employee?.let { "Embauché(e) le ${Formatters.date(it.hiredAt)}" }
+        ).take(3).forEachIndexed { i, t -> c.drawText(fitText(t, grayP, cw - 24f), m + 12f, y + 56f + i * 14f, grayP) }
+        c.drawText("PAIEMENT", x2 + 12f, y + 18f, tp(primary, 8.5f, true))
+        val valP = tp(navy, 9.5f, true, Paint.Align.RIGHT)
+        listOf(
+            "Période" to HrCalculator.periodLabel(slip.periodKey),
+            "Mode" to slip.paymentMethod,
+            "Date" to Formatters.dateTime(slip.paidAt),
+            "Absences" to "${slip.absentDays} jour(s)"
+        ).forEachIndexed { i, (k, v) ->
+            c.drawText(k, x2 + 12f, y + 38f + i * 14f, tp(gray, 9.5f))
+            c.drawText(fitText(v, valP, cw - 90f), x2 + cw - 12f, y + 38f + i * 14f, valP)
+        }
+
+        y += 92f + 22f
+        fill.color = navy
+        c.drawRoundRect(RectF(m, y, pw - m, y + 24f), 6f, 6f, fill)
+        c.drawText("DÉSIGNATION", m + 10f, y + 16f, tp(Color.WHITE, 8.5f, true))
+        c.drawText("GAINS", 400f, y + 16f, tp(Color.WHITE, 8.5f, true, Paint.Align.RIGHT))
+        c.drawText("RETENUES", pw - m - 10f, y + 16f, tp(Color.WHITE, 8.5f, true, Paint.Align.RIGHT))
+        y += 28f
+        data class Line(val label: String, val gain: Double, val cut: Double)
+        val lines = buildList {
+            add(Line("Salaire de base", slip.baseSalary, 0.0))
+            if (slip.bonuses > 0.0) add(Line("Primes", slip.bonuses, 0.0))
+            if (slip.absenceDeduction > 0.0) add(Line("Absences non justifiées (${slip.absentDays} j)", 0.0, slip.absenceDeduction))
+            if (slip.advances > 0.0) add(Line("Avances sur salaire", 0.0, slip.advances))
+            if (slip.deductions > 0.0) add(Line("Retenues / sanctions", 0.0, slip.deductions))
+        }
+        lines.forEachIndexed { i, ln ->
+            if (i % 2 == 0) {
+                fill.color = soft
+                c.drawRect(m, y, pw - m, y + 28f, fill)
+            }
+            c.drawText(fitText(ln.label, tp(navy, 10.5f, true), 260f), m + 10f, y + 18f, tp(navy, 10.5f, true))
+            if (ln.gain > 0.0) c.drawText(Formatters.fcfa(ln.gain), 400f, y + 18f, tp(green, 10.5f, true, Paint.Align.RIGHT))
+            if (ln.cut > 0.0) c.drawText("- ${Formatters.fcfa(ln.cut)}", pw - m - 10f, y + 18f, tp(red, 10.5f, true, Paint.Align.RIGHT))
+            y += 28f
+        }
+
+        y += 14f
+        fill.color = primary
+        c.drawRoundRect(RectF(m + 200f, y, pw - m, y + 46f), 10f, 10f, fill)
+        c.drawText("NET À PAYER", m + 216f, y + 29f, tp(Color.WHITE, 12f, true))
+        c.drawText(Formatters.fcfa(slip.netPay), pw - m - 16f, y + 30f, tp(gold, 17f, true, Paint.Align.RIGHT))
+
+        val by = ph - 170f
+        c.drawRoundRect(RectF(m, by, m + 240f, by + 92f), 10f, 10f, border)
+        c.drawRoundRect(RectF(pw - m - 240f, by, pw - m, by + 92f), 10f, 10f, border)
+        c.drawText("L'EMPLOYEUR · PAYÉ PAR", m + 12f, by + 14f, tp(primary, 8f, true))
+        c.drawText(fitText(slip.paidByName, tp(navy, 11f, true), 216f), m + 12f, by + 32f, tp(navy, 11f, true))
+        c.drawText("Cachet & signature", m + 12f, by + 84f, tp(gray, 8f))
+        c.drawText("L'EMPLOYÉ(E) · REÇU LE MONTANT CI-DESSUS", pw - m - 228f, by + 14f, tp(primary, 8f, true))
+        c.drawText(fitText(slip.userName, tp(navy, 11f, true), 216f), pw - m - 228f, by + 32f, tp(navy, 11f, true))
+        c.drawText("Signature", pw - m - 228f, by + 84f, tp(gray, 8f))
+        fill.color = gold
+        c.drawRect(m, ph - 52f, pw - m, ph - 51f, fill)
+        val msg = tp(navy, 9.5f, true, Paint.Align.CENTER)
+        c.drawText("Document confidentiel · à conserver par l'employé(e)", pw / 2, ph - 36f, msg)
+        c.drawText("Généré le ${Formatters.dateTimeWithSeconds(System.currentTimeMillis())} · ${slip.paidByName}", pw / 2, ph - 22f, tp(gray, 8f, false, Paint.Align.CENTER))
+
         doc.finishPage(page)
         doc.writeTo(outputStream)
         doc.close()
@@ -418,7 +638,9 @@ object DocumentExporter {
         outputStream: OutputStream,
         title: String,
         subtitle: String,
-        lines: List<String>
+        lines: List<String>,
+        storeName: String = "SMART STORE PRO",
+        issuedBy: String = ""
     ) {
         val doc = PdfDocument()
         val pageWidth = 595
@@ -428,7 +650,7 @@ object DocumentExporter {
         var canvas = page.canvas
 
         val titlePaint = Paint().apply {
-            color = Color.parseColor("#059669")
+            color = Color.parseColor(C_PRIMARY)
             textSize = 18f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
@@ -447,14 +669,16 @@ object DocumentExporter {
         }
 
         fun drawHeader(c: android.graphics.Canvas) {
-            val band = Paint().apply { color = Color.parseColor("#065F46") }
-            val strip = Paint().apply { color = Color.parseColor("#F59E0B") }
+            val band = Paint().apply { color = Color.parseColor(C_NAVY) }
+            val strip = Paint().apply { color = Color.parseColor(C_GOLD) }
             c.drawRect(0f, 0f, pageWidth.toFloat(), 74f, band)
             c.drawRect(0f, 74f, pageWidth.toFloat(), 79f, strip)
             val white = Paint(titlePaint).apply { color = Color.WHITE }
-            val light = Paint(subPaint).apply { color = Color.parseColor("#D1FAE5") }
-            c.drawText("SMART STORE PRO — $title", 36f, 34f, white)
+            val light = Paint(subPaint).apply { color = Color.parseColor("#E0E7FF") }
+            val gold = Paint(subPaint).apply { color = Color.parseColor(C_GOLD); textAlign = Paint.Align.RIGHT; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+            c.drawText("${storeName.uppercase()} — $title".take(58), 36f, 34f, white)
             c.drawText(subtitle, 36f, 56f, light)
+            if (issuedBy.isNotBlank()) c.drawText("Généré par : ${issuedBy.take(32)}", pageWidth - 36f, 56f, gold)
         }
 
         drawHeader(canvas)

@@ -229,7 +229,10 @@ fun ReportsScreen(
     auditLogs: List<AuditLogEntity>,
     reportsHistory: List<ReportRecordEntity>,
     onRecordReport: (String, String, String, String) -> Unit,
-    onRegisterExportedDoc: (String, String, String, String, ByteArray, String) -> Unit
+    onRegisterExportedDoc: (String, String, String, String, ByteArray, String) -> Unit,
+    storeName: String = "",
+    issuedBy: String = "",
+    settings: StoreSettingsEntity = StoreSettingsEntity()
 ) {
     val context = LocalContext.current
     val reportCatalog = remember {
@@ -286,7 +289,13 @@ fun ReportsScreen(
         if (uri != null) {
             runCatching {
                 val baos = ByteArrayOutputStream()
-                DocumentExporter.writePdfReport(baos, selectedTitle, "Généré le ${Formatters.dateTimeWithSeconds(System.currentTimeMillis())}", reportLines)
+                DocumentExporter.writePdfReport(
+                    baos, selectedTitle,
+                    "Généré le ${Formatters.dateTimeWithSeconds(System.currentTimeMillis())}",
+                    reportLines,
+                    storeName = storeName.ifBlank { "SMART STORE PRO" },
+                    issuedBy = issuedBy
+                )
                 val bytes = baos.toByteArray()
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                 onRegisterExportedDoc("rapport_${selectedType.lowercase()}.pdf", "application/pdf", "pdf", "RAPPORT", bytes, selectedTitle)
@@ -368,14 +377,7 @@ fun ReportsScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.height(48.dp),
                             onClick = {
-                                val html = buildString {
-                                    append("<html><body><h2>SMART STORE PRO — $selectedTitle</h2><ul>")
-                                    reportLines.forEach {
-                                        val safeLine = it.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                                        append("<li>$safeLine</li>")
-                                    }
-                                    append("</ul></body></html>")
-                                }
+                                val html = DocumentExporter.buildReportHtml(settings.copy(storeName = storeName), selectedTitle, issuedBy, reportLines)
                                 DocumentExporter.printHtmlDocument(context, selectedTitle, html)
                                 onRecordReport(selectedType, selectedTitle, "Temps réel", "${reportLines.size} lignes imprimées")
                             }
