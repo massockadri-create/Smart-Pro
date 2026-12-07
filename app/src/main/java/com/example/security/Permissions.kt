@@ -43,7 +43,8 @@ enum class AppPermission(val code: String, val label: String, val category: Stri
     MANAGE_SETTINGS("MANAGE_SETTINGS", "Gérer les paramètres du magasin", "Administration"),
     MANAGE_BACKUPS("MANAGE_BACKUPS", "Gérer les sauvegardes & synchro", "Administration"),
     RESET_DATA("RESET_DATA", "Réinitialiser les données (opérations / catalogue)", "Administration"),
-    VIEW_AUDIT_LOGS("VIEW_AUDIT_LOGS", "Consulter le journal d'audit", "Administration");
+    VIEW_AUDIT_LOGS("VIEW_AUDIT_LOGS", "Consulter le journal d'audit", "Administration"),
+    MANAGE_HR("MANAGE_HR", "Gérer le personnel (présences, congés, paie)", "Administration");
 
     companion object {
         fun defaultPermissionsForRole(roleCode: String): Set<String> = when (roleCode) {
