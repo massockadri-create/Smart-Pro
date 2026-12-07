@@ -24,6 +24,24 @@ import kotlinx.coroutines.withContext
 
 object GoogleAuthHelper {
 
+    /** Empreinte SHA-1 du certificat qui a signé cette version de l'application (à déclarer dans Firebase). */
+    @Suppress("DEPRECATION")
+    fun signingSha1(context: Context): String = try {
+        val pm = context.packageManager
+        val sigs = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+                .signingInfo?.apkContentsSigners
+        } else {
+            pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures
+        }
+        val bytes = sigs?.firstOrNull()?.toByteArray()
+        if (bytes == null) "inconnue" else
+            java.security.MessageDigest.getInstance("SHA-1").digest(bytes)
+                .joinToString(":") { "%02X".format(it) }
+    } catch (e: Exception) {
+        "inconnue"
+    }
+
     fun attemptAutoSignIn(
         context: Context,
         credentialManager: CredentialManager,
@@ -100,10 +118,17 @@ object GoogleAuthHelper {
                 }
             } catch (e: GetCredentialCancellationException) {
                 Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-                onAuthCancelled()
+                // Annulation silencieuse = souvent une empreinte SHA-1 non reconnue : on affiche l'information utile.
+                onAuthError(
+                    "Connexion Google interrompue. Si vous n'avez pas annulé, ajoutez cette empreinte SHA-1 dans " +
+                        "Firebase (Paramètres du projet > votre application) : ${signingSha1(context)}"
+                )
             } catch (e: Exception) {
                 Log.e("Auth", "Google Sign-In failed", e)
-                onAuthError(e.localizedMessage ?: "Échec de la connexion Google")
+                onAuthError(
+                    "${e.javaClass.simpleName} : ${e.localizedMessage ?: "Échec de la connexion Google"} " +
+                        "[SHA-1 de cette version : ${signingSha1(context)}]"
+                )
             }
         }
     }
