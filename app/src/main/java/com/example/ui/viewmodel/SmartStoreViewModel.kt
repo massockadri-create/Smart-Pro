@@ -21,6 +21,7 @@ import com.example.util.DesktopSnapshotState
 import com.example.util.DesktopWebServer
 import com.example.util.DocumentExporter
 import com.example.util.Formatters
+import com.example.util.HrCalculator
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -46,6 +47,7 @@ enum class StoreRoute(val title: String, val group: String) {
     CALCULATOR("Calculatrice scientifique", "Outils"),
     DESKTOP_SYNC("Version Ordinateur", "Outils"),
     USERS("Utilisateurs & Permissions", "Administration"),
+    STAFF_HR("Gestion du personnel", "Administration"),
     SETTINGS("Paramètres & Sauvegardes", "Administration"),
     AUDIT("Journal d'audit & Alertes", "Administration")
 }
@@ -168,6 +170,21 @@ class SmartStoreViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val backups: StateFlow<List<BackupRecordEntity>> = repository.backups
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val attendance: StateFlow<List<AttendanceEntity>> = repository.attendance
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val leaves: StateFlow<List<LeaveRequestEntity>> = repository.leaves
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val payAdjustments: StateFlow<List<PayAdjustmentEntity>> = repository.payAdjustments
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val payslips: StateFlow<List<PayslipEntity>> = repository.payslips
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val hrNotes: StateFlow<List<HrNoteEntity>> = repository.hrNotes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val invoices: StateFlow<List<InvoiceEntity>> = repository.invoices
@@ -1092,6 +1109,99 @@ class SmartStoreViewModel(
         viewModelScope.launch {
             repository.updateUserRoleAndPermission(actor, target, permCode, granted)
         }
+    }
+
+    // --- Gestion du personnel (RH) : réservée à l'administrateur / permission MANAGE_HR ---
+    fun recordAttendance(target: UserEntity, dayKey: String, status: String, lateMinutes: Int, note: String) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Pointage ${target.fullName}", "Personnel & RH") ?: return
+        viewModelScope.launch {
+            repository.recordAttendance(actor, target, dayKey, status, lateMinutes, note)
+            postMessage("Pointage de ${target.fullName} enregistré.")
+        }
+    }
+
+    fun clockIn(target: UserEntity) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Pointer arrivée ${target.fullName}", "Personnel & RH") ?: return
+        viewModelScope.launch {
+            repository.clockIn(actor, target)
+                .onSuccess { postMessage("Arrivée de ${target.fullName} pointée.") }
+                .onFailure { postMessage(it.message ?: "Erreur") }
+        }
+    }
+
+    fun clockOut(target: UserEntity) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Pointer départ ${target.fullName}", "Personnel & RH") ?: return
+        viewModelScope.launch {
+            repository.clockOut(actor, target)
+                .onSuccess { postMessage("Départ de ${target.fullName} pointé.") }
+                .onFailure { postMessage(it.message ?: "Erreur") }
+        }
+    }
+
+    fun deleteAttendance(row: AttendanceEntity) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Supprimer pointage", "Personnel & RH") ?: return
+        viewModelScope.launch { repository.deleteAttendance(actor, row) }
+    }
+
+    fun addLeave(target: UserEntity, leaveType: String, startDate: Long, endDate: Long, reason: String, approveNow: Boolean) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Congé ${target.fullName}", "Personnel & RH") ?: return
+        viewModelScope.launch {
+            repository.addLeave(actor, target, leaveType, startDate, endDate, reason, approveNow)
+                .onSuccess { postMessage("Congé enregistré pour ${target.fullName}.") }
+                .onFailure { postMessage(it.message ?: "Erreur") }
+        }
+    }
+
+    fun decideLeave(leave: LeaveRequestEntity, approve: Boolean) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Décision congé ${leave.userName}", "Personnel & RH") ?: return
+        viewModelScope.launch {
+            repository.decideLeave(actor, leave, approve)
+            postMessage(if (approve) "Congé approuvé." else "Congé refusé.")
+        }
+    }
+
+    fun deleteLeave(leave: LeaveRequestEntity) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Supprimer congé", "Personnel & RH") ?: return
+        viewModelScope.launch { repository.deleteLeave(actor, leave) }
+    }
+
+    fun addPayAdjustment(target: UserEntity, type: String, amount: Double, reason: String, periodKey: String) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Ajustement paie ${target.fullName}", "Personnel & RH") ?: return
+        viewModelScope.launch {
+            repository.addPayAdjustment(actor, target, type, amount, reason, periodKey)
+                .onSuccess { postMessage("${HrCalculator.adjustmentLabel(type)} enregistré(e).") }
+                .onFailure { postMessage(it.message ?: "Erreur") }
+        }
+    }
+
+    fun deleteAdjustment(row: PayAdjustmentEntity) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Annuler ajustement paie", "Personnel & RH") ?: return
+        viewModelScope.launch { repository.deleteAdjustment(actor, row) }
+    }
+
+    fun paySalary(target: UserEntity, periodKey: String, paymentMethod: String, onPaid: (PayslipEntity) -> Unit = {}) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Payer salaire ${target.fullName}", "Personnel & RH") ?: return
+        viewModelScope.launch {
+            repository.paySalary(actor, target, periodKey, paymentMethod)
+                .onSuccess {
+                    postMessage("Salaire de ${target.fullName} payé : ${Formatters.fcfa(it.netPay)}.")
+                    onPaid(it)
+                }
+                .onFailure { postMessage(it.message ?: "Erreur") }
+        }
+    }
+
+    fun addHrNote(target: UserEntity, category: String, content: String, rating: Int) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Note RH ${target.fullName}", "Personnel & RH") ?: return
+        viewModelScope.launch {
+            repository.addHrNote(actor, target, category, content, rating)
+            postMessage("Note RH ajoutée.")
+        }
+    }
+
+    fun deleteHrNote(note: HrNoteEntity) {
+        val actor = requirePerm(AppPermission.MANAGE_HR, "Supprimer note RH", "Personnel & RH") ?: return
+        viewModelScope.launch { repository.deleteHrNote(actor, note) }
     }
 
     fun saveSettings(newSettings: StoreSettingsEntity) {
